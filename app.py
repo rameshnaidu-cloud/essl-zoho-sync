@@ -2,18 +2,19 @@ import requests
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
 import threading
-import traceback
-import json
+import time
 from flask import Flask
 
 app = Flask(__name__)
 
+# --- ZOHO CONFIGURATION ---
 CLIENT_ID = "1000.I9W3EDUPDA5007L1YL1IYNBW6C2V9R"
 CLIENT_SECRET = "3548eeeb85e04b655e65c3206aa408b5f95a3f821f"
 REFRESH_TOKEN = "1000.9817343ee992d1ddc2439397708806ae.260601feb9b1ce166761cb4c1ee576e9"
 ZOHO_DOMAIN = "people.zoho.com"
 ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.com"
 
+# --- ESSL CONFIGURATION ---
 ESSL_URL = "http://esslcloud.com/alphatec/WebAPIService.asmx"
 ESSL_USERNAME = "test_api"
 ESSL_PASSWORD = "Test@1234"
@@ -98,8 +99,10 @@ def background_sync_task():
                 print(f"Parsed {count} records from {dev['dataset']}.", flush=True)
 
         if not all_records:
-            print("Sync completed: No punch records found for this time range.", flush=True)
+            print("Sync completed: No punch records found for today.", flush=True)
             return
+
+        print(f"Total collected records: {len(all_records)}. Grouping by employee...", flush=True)
 
         employee_punches = {}
         for record in all_records:
@@ -112,52 +115,66 @@ def background_sync_task():
                 employee_punches[key] = []
             employee_punches[key].append(log_time_str)
 
-        bulk_payload_list = []
+        print("Authenticating with Zoho...", flush=True)
+        access_token = get_zoho_access_token()
+        api_url = f"https://{ZOHO_DOMAIN}/people/api/attendance"
+        headers = {"Authorization": f"Zoho-oauthtoken {access_token}"}
+
+        success_count = 0
+        fail_count = 0
+
         for (emp_code, log_date), punches in employee_punches.items():
             punches.sort()
             check_in = punches[0]
             check_out = punches[-1] if len(punches) > 1 else punches[0]
 
-            bulk_payload_list.append({
-                "employee_id": emp_code,
-                "date": log_date,
-                "punch_in": check_in,
-                "punch_out": check_out
-            })
+            payload = {
+                "empId": emp_code,
+                "checkIn": check_in,
+                "checkOut": check_out,
+                "dateFormat": "yyyy-MM-dd HH:mm:ss"
+            }
 
-        print("Authenticating with Zoho...", flush=True)
-        access_token = get_zoho_access_token()
-        api_url = f"https://{ZOHO_DOMAIN}/people/api/v3/attendance/entries"
-        
-        headers = {
-            "Authorization": f"Zoho-oauthtoken {access_token}",
-            "Content-Type": "application/json"
-        }
+            print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {check_in} | Out: {check_out}", flush=True)
+            
+            success = False
+            for attempt in range(3):
+                try:
+                    response = requests.post(api_url, headers=headers, data=payload, timeout=20)
+                    if response.status_code == 200 and "success" in response.text.lower():
+                        success_count += 1
+                        success = True
+                        break
+                    else:
+                        print(f"  -> Server returned error: {response.status_code} - {response.text}", flush=True)
+                        break
+                except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
+                    print(f"  -> Connection dropped. Retrying attempt {attempt + 1}/3...", flush=True)
+                    time.sleep(2)
+                    
+            if not success:
+                fail_count += 1
 
-        body_data = {
-            "datetime_format": "yyyy-MM-dd HH:mm:ss",
-            "punch_details": bulk_payload_list
-        }
+            time.sleep(0.2)
 
-        print(f"Sending bulk payload of {len(bulk_payload_list)} records to Zoho...", flush=True)
-        response = requests.post(api_url, headers=headers, json=body_data, timeout=30)
-        
-        print(f"Zoho Bulk Response Code: {response.status_code}", flush=True)
-        print(f"Zoho Bulk Response Body: {response.text}", flush=True)
+        print(f"\n--- Sync Complete ---", flush=True)
+        print(f"Successfully synced: {success_count} entries", flush=True)
+        print(f"Failed/Skipped: {fail_count} entries", flush=True)
 
     except Exception as e:
         print("CRITICAL ERROR IN BACKGROUND TASK:", flush=True)
+        import traceback
         traceback.print_exc()
 
 @app.route("/sync", methods=["GET", "POST"])
 def run_sync():
     sync_thread = threading.Thread(target=background_sync_task)
     sync_thread.start()
-    return "Bulk sync triggered successfully.", 200
+    return "Sync triggered successfully.", 200
 
 @app.route("/")
 def home():
-    return "eSSL to Zoho Bulk Sync Server is live!", 200
+    return "eSSL to Zoho Attendance Sync Server is live!", 200
 
 if __name__ == "__main__":
     app.run(host="0.0.0.0", port=10000)
