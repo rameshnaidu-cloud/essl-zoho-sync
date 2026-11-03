@@ -80,45 +80,35 @@ def background_sync_task():
     try:
         print("Background sync task started...", flush=True)
         
-        # --- DATE RANGE CONFIGURATION ---
-        # By default, this grabs today's records. 
-        # To test with a past date, change these two lines to e.g. "2026/11/01 00:00:00"
         today = datetime.now()
-        from_date_str = "2026/11/01 00:00:00"
-        to_date_str = "2026/11/03 23:59:59"
+        from_date_str = today.strftime("%Y/%m/%d 00:00:00")
+        to_date_str = today.strftime("%Y/%m/%d 23:59:59")
         
-        print(f"Syncing logs from {from_date_str} to {to_date_str}", flush=True)
-
         all_records = []
         for dev in DEVICES:
             tsv_data = fetch_essl_logs_for_device(dev["serial"], dev["dataset"], from_date_str, to_date_str)
             if tsv_data:
                 lines = tsv_data.strip().split('\n')
-                print(f"[{dev['dataset']}] Found {len(lines)} raw log lines.", flush=True)
                 for line in lines:
                     parts = line.split('\t')
                     if len(parts) >= 2:
                         emp_code, log_time = parts[0].strip(), parts[1].strip()
                         if emp_code and log_time:
                             all_records.append({"empCode": emp_code, "logTime": log_time})
-            else:
-                print(f"[{dev['dataset']}] No data returned for today.", flush=True)
 
         if not all_records:
             print("Sync completed: No punch records found for this time range.", flush=True)
             return
-
-        print(f"Total valid punch records collected: {len(all_records)}", flush=True)
 
         employee_punches = {}
         for record in all_records:
             key = (record["empCode"], record["logTime"].split(' ')[0])
             employee_punches.setdefault(key, []).append(record["logTime"])
 
-        print("Authenticating with Zoho...", flush=True)
         access_token = get_zoho_access_token()
         headers = {"Authorization": f"Zoho-oauthtoken {access_token}"}
         success_count = 0
+        duplicate_count = 0
 
         for (emp_code, log_date), punches in employee_punches.items():
             punches.sort()
@@ -130,14 +120,20 @@ def background_sync_task():
             }
             try:
                 resp = requests.post(f"https://{ZOHO_DOMAIN}/people/api/attendance", headers=headers, params=params, timeout=15)
-                if resp.status_code == 200 and "success" in resp.text.lower():
-                    success_count += 1
+                if resp.status_code == 200:
+                    if "success" in resp.text.lower():
+                        success_count += 1
+                    elif "duplicate" in resp.text.lower():
+                        # Duplicate entry means attendance is already synced for this user today - safe to ignore
+                        duplicate_count += 1
+                    else:
+                        print(f"Zoho rejected emp {emp_code}: {resp.text}", flush=True)
                 else:
-                    print(f"Zoho rejected emp {emp_code}: {resp.text}", flush=True)
+                    print(f"Zoho HTTP error for emp {emp_code}: {resp.status_code} - {resp.text}", flush=True)
             except Exception as err:
                 print(f"Error pushing record for emp {emp_code}: {err}", flush=True)
 
-        print(f"Background sync finished successfully! Pushed {success_count} entries to Zoho.", flush=True)
+        print(f"Background sync finished. New pushed: {success_count}, Already synced (Duplicates): {duplicate_count}.", flush=True)
 
     except Exception as e:
         print("CRITICAL ERROR IN BACKGROUND TASK:", flush=True)
