@@ -8,16 +8,14 @@ from flask import Flask
 
 app = Flask(__name__)
 
-# --- ZOHO CONFIGURATION ---
 CLIENT_ID = "1000.I9W3EDUPDA5007L1YL1IYNBW6C2V9R"
 CLIENT_SECRET = "3548eeeb85e04b655e65c3206aa408b5f95a3f821f"
 REFRESH_TOKEN = "1000.9817343ee992d1ddc2439397708806ae.260601feb9b1ce166761cb4c1ee576e9"
 ZOHO_DOMAIN = "people.zoho.com"
 ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.com"
 
-# --- ESSL CONFIGURATION ---
 ESSL_URL = "http://esslcloud.com/alphatec/WebAPIService.asmx"
-ESSL_USERNAME = "test_api"
+ESSL_USERNAME = "test-api"
 ESSL_PASSWORD = "Test@1234"
 
 DEVICES = [
@@ -103,8 +101,6 @@ def background_sync_task():
             print("Sync completed: No punch records found for this time range.", flush=True)
             return
 
-        print(f"Total collected records: {len(all_records)}. Grouping by employee...", flush=True)
-
         employee_punches = {}
         for record in all_records:
             emp_code = record["empCode"]
@@ -116,7 +112,6 @@ def background_sync_task():
                 employee_punches[key] = []
             employee_punches[key].append(log_time_str)
 
-        # Build the JSON bulk array format matching Zoho v3 Specifications
         bulk_payload_list = []
         for (emp_code, log_date), punches in employee_punches.items():
             punches.sort()
@@ -125,6 +120,7 @@ def background_sync_task():
 
             bulk_payload_list.append({
                 "employee_id": emp_code,
+                "date": log_date,
                 "punch_in": check_in,
                 "punch_out": check_out
             })
@@ -138,7 +134,6 @@ def background_sync_task():
             "Content-Type": "application/json"
         }
 
-        # Official Zoho v3 Bulk payload mapping format
         body_data = {
             "datetime_format": "yyyy-MM-dd HH:mm:ss",
             "punch_details": bulk_payload_list
