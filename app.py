@@ -139,7 +139,10 @@ def background_sync_task():
 
             try:
                 response = requests.post(api_url, headers=headers, data=payload, timeout=15)
-                if response.status_code == 200 and "success" in response.text.lower():
+                resp_text = response.text.lower()
+                
+                # Treat successful posts AND duplicate entries (already logged) as success
+                if response.status_code == 200 and ("success" in resp_text or "duplicate" in resp_text):
                     success_count += 1
                 else:
                     fail_count += 1
