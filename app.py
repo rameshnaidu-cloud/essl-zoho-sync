@@ -10,7 +10,7 @@ app = Flask(__name__)
 # --- ZOHO CREDENTIALS (US .COM HOSTED) ---
 CLIENT_ID = "1000.XBUL3D58B82IVHZYJMVLXNTHAKC51Y"
 CLIENT_SECRET = "f68b09a43508c2a4ecae0d7f5f399d52646a36c402"
-REFRESH_TOKEN = "1000.a8f8726ac5bf47452a433e5cc8db0240.9caf94b2961c96c6feaa7baae21aad39"  # Keep your working refresh token here
+REFRESH_TOKEN = "1000.797c367214365d69aa7f66be513046aa.b481357470dfc696de2daf523ba109b8"
 ZOHO_DOMAIN = "people.zoho.com"
 ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.com"
 
@@ -67,7 +67,6 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
     headers = {"Host": "esslcloud.com", "Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://tempuri.org/GetTransactionsLog"}
     try:
         response = requests.post(ESSL_URL, data=soap_payload, headers=headers, timeout=25)
-        print(f"eSSL Status for {dataset_name}: {response.status_code}", flush=True)
         if response.status_code == 200:
             root = ET.fromstring(response.content)
             namespaces = {'soap': 'http://schemas.xmlsoap.org/soap/envelope/', 'temp': 'http://tempuri.org/'}
@@ -75,10 +74,6 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
             if strlist_node is not None and strlist_node.text:
                 print(f"eSSL SUCCESS: Found logs for {dataset_name}", flush=True)
                 return strlist_node.text
-            else:
-                print(f"eSSL NOTICE: Empty data returned for {dataset_name}", flush=True)
-        else:
-            print(f"eSSL ERROR for {dataset_name}: {response.text}", flush=True)
     except Exception as e:
         print(f"Error connecting to eSSL for {dataset_name}: {e}", flush=True)
     return None
@@ -87,12 +82,10 @@ def background_sync_task():
     try:
         print("Background sync task started...", flush=True)
         
-        # Force IST Timezone (UTC + 5:30) so Render queries the correct Indian calendar day
         IST = timezone(timedelta(hours=5, minutes=30))
         today_ist = datetime.now(IST)
         from_date_str = today_ist.strftime("%Y/%m/%d 00:00:00")
         to_date_str = today_ist.strftime("%Y/%m/%d 23:59:59")
-        print(f"Querying eSSL for date range: {from_date_str} to {to_date_str} IST", flush=True)
         
         all_records = []
         for dev in DEVICES:
@@ -107,7 +100,7 @@ def background_sync_task():
                             all_records.append({"empCode": emp_code, "logTime": log_time})
 
         if not all_records:
-            print("Sync completed: No punch records found for this time range across any device.", flush=True)
+            print("Sync completed: No punch records found for this time range.", flush=True)
             return
 
         employee_punches = {}
