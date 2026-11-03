@@ -7,11 +7,12 @@ from flask import Flask
 
 app = Flask(__name__)
 
-# --- ZOHO CREDENTIALS ---
+# --- ZOHO CREDENTIALS (US HOSTED) ---
 CLIENT_ID = "1000.N7BQBZULKNHJ2VN9BO2Q7EFXZ4R57S"
 CLIENT_SECRET = "5673221e8c8fdb6b7005490f40f0a3b716e81e144f"
-REFRESH_TOKEN = "1000.46af60e4d6ba2562fc115670b9fbd88b.c96a3632dededfb8176d92040f5f8594"
+REFRESH_TOKEN = "1000.26366efe73f6d3173dbeea7cc2843bf9.4fb1aacd06ac57b361585653a6e1fda1"
 ZOHO_DOMAIN = "people.zoho.com"
+ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.com"
 
 # --- ESSL CONFIGURATION ---
 ESSL_URL = "http://esslcloud.com/alphatec/WebAPIService.asmx"
@@ -37,7 +38,7 @@ def format_zoho_date(date_str):
     return dt.strftime("%d-%b-%Y %H:%M:%S")
 
 def get_zoho_access_token():
-    token_url = "https://accounts.zoho.com/oauth/v2/token"
+    token_url = f"https://{ZOHO_ACCOUNTS_DOMAIN}/oauth/v2/token"
     params = {
         "refresh_token": REFRESH_TOKEN,
         "client_id": CLIENT_ID,
@@ -105,6 +106,7 @@ def background_sync_task():
             key = (record["empCode"], record["logTime"].split(' ')[0])
             employee_punches.setdefault(key, []).append(record["logTime"])
 
+        print("Authenticating with Zoho...", flush=True)
         access_token = get_zoho_access_token()
         headers = {"Authorization": f"Zoho-oauthtoken {access_token}"}
         success_count = 0
@@ -124,7 +126,6 @@ def background_sync_task():
                     if "success" in resp.text.lower():
                         success_count += 1
                     elif "duplicate" in resp.text.lower():
-                        # Duplicate entry means attendance is already synced for this user today - safe to ignore
                         duplicate_count += 1
                     else:
                         print(f"Zoho rejected emp {emp_code}: {resp.text}", flush=True)
