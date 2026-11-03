@@ -3,7 +3,6 @@ import xml.etree.ElementTree as ET
 from datetime import datetime
 import threading
 import traceback
-import sys
 from flask import Flask
 
 app = Flask(__name__)
@@ -67,7 +66,6 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
     headers = {"Host": "esslcloud.com", "Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://tempuri.org/GetTransactionsLog"}
     try:
         response = requests.post(ESSL_URL, data=soap_payload, headers=headers, timeout=25)
-        print(f"[{dataset_name}] eSSL Response Code: {response.status_code}", flush=True)
         if response.status_code == 200:
             root = ET.fromstring(response.content)
             namespaces = {'soap': 'http://schemas.xmlsoap.org/soap/envelope/', 'temp': 'http://tempuri.org/'}
@@ -81,26 +79,36 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
 def background_sync_task():
     try:
         print("Background sync task started...", flush=True)
-        today = datetime.now()
-        from_date_str = today.strftime("%Y/%m/%d 00:00:00")
-        to_date_str = today.strftime("%Y/%m/%d 23:59:59")
         
+        # --- DATE RANGE CONFIGURATION ---
+        # By default, this grabs today's records. 
+        # To test with a past date, change these two lines to e.g. "2026/11/01 00:00:00"
+        today = datetime.now()
+        from_date_str = "2026/11/01 00:00:00"
+        to_date_str = "2026/11/03 23:59:59"
+        
+        print(f"Syncing logs from {from_date_str} to {to_date_str}", flush=True)
+
         all_records = []
         for dev in DEVICES:
-            print(f"Fetching logs for device: {dev['dataset']}...", flush=True)
             tsv_data = fetch_essl_logs_for_device(dev["serial"], dev["dataset"], from_date_str, to_date_str)
             if tsv_data:
-                print(f"Got data for {dev['dataset']}", flush=True)
-                for line in tsv_data.strip().split('\n'):
+                lines = tsv_data.strip().split('\n')
+                print(f"[{dev['dataset']}] Found {len(lines)} raw log lines.", flush=True)
+                for line in lines:
                     parts = line.split('\t')
                     if len(parts) >= 2:
                         emp_code, log_time = parts[0].strip(), parts[1].strip()
                         if emp_code and log_time:
                             all_records.append({"empCode": emp_code, "logTime": log_time})
+            else:
+                print(f"[{dev['dataset']}] No data returned for today.", flush=True)
 
         if not all_records:
-            print("Sync completed: No punch records found for today.", flush=True)
+            print("Sync completed: No punch records found for this time range.", flush=True)
             return
+
+        print(f"Total valid punch records collected: {len(all_records)}", flush=True)
 
         employee_punches = {}
         for record in all_records:
@@ -124,6 +132,8 @@ def background_sync_task():
                 resp = requests.post(f"https://{ZOHO_DOMAIN}/people/api/attendance", headers=headers, params=params, timeout=15)
                 if resp.status_code == 200 and "success" in resp.text.lower():
                     success_count += 1
+                else:
+                    print(f"Zoho rejected emp {emp_code}: {resp.text}", flush=True)
             except Exception as err:
                 print(f"Error pushing record for emp {emp_code}: {err}", flush=True)
 
