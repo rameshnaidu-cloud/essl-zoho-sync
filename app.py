@@ -138,16 +138,16 @@ def background_sync_task():
             }
 
             try:
-                response = requests.post(api_url, headers=headers, data=payload, timeout=20)
+                response = requests.post(api_url, headers=headers, data=payload, timeout=15)
                 if response.status_code == 200 and "success" in response.text.lower():
                     success_count += 1
                 else:
                     fail_count += 1
-                    error_samples.add(response.text) # Track unique error messages without spamming logs
+                    error_samples.add(response.text)
             except Exception:
                 fail_count += 1
 
-            time.sleep(0.1)
+            time.sleep(0.02) # High speed loop to finish well within timeouts
 
         print(f"Sync finished. Success: {success_count}, Failed: {fail_count}.", flush=True)
         if error_samples:
@@ -159,6 +159,7 @@ def background_sync_task():
 
 @app.route("/sync", methods=["GET", "POST"])
 def run_sync():
+    # Instantly returns 200 OK so cron-job.org never times out
     sync_thread = threading.Thread(target=background_sync_task)
     sync_thread.start()
     return "Sync triggered successfully.", 200
