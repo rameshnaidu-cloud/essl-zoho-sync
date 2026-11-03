@@ -126,7 +126,6 @@ def background_sync_task():
         for (emp_code, log_date), punches in employee_punches.items():
             punches.sort()
             check_in = punches[0]
-            check_out = punches[-1] if len(punches) > 1 else punches[0]
 
             payload = {
                 "empId": emp_code,
@@ -135,9 +134,10 @@ def background_sync_task():
             }
             
             if len(punches) > 1:
-                payload["checkOut"] = check_out
-
-            print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {check_in} | Out: {check_out if len(punches) > 1 else 'None'}", flush=True)
+                payload["checkOut"] = punches[-1]
+                print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {check_in} | Out: {punches[-1]}", flush=True)
+            else:
+                print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {check_in} | Out: None yet", flush=True)
             
             success = False
             for attempt in range(3):
@@ -145,7 +145,7 @@ def background_sync_task():
                     response = requests.post(api_url, headers=headers, data=payload, timeout=20)
                     resp_text = response.text.lower()
                     
-                    if response.status_code == 250 or response.status_code == 200 and ("success" in resp_text or "duplicate" in resp_text):
+                    if response.status_code == 200 and ("success" in resp_text or "duplicate" in resp_text):
                         success_count += 1
                         success = True
                         break
