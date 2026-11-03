@@ -1,6 +1,7 @@
 import requests
 import xml.etree.ElementTree as ET
 from datetime import datetime
+import threading
 from flask import Flask
 
 app = Flask(__name__)
@@ -63,7 +64,7 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
 </soap:Envelope>"""
     headers = {"Host": "esslcloud.com", "Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://tempuri.org/GetTransactionsLog"}
     try:
-        response = requests.post(ESSL_URL, data=soap_payload, headers=headers, timeout=30)
+        response = requests.post(ESSL_URL, data=soap_payload, headers=headers, timeout=25)
         if response.status_code == 200:
             root = ET.fromstring(response.content)
             namespaces = {'soap': 'http://schemas.xmlsoap.org/soap/envelope/', 'temp': 'http://tempuri.org/'}
@@ -74,8 +75,9 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
         print(f"Error for {dataset_name}: {e}")
     return None
 
-@app.route("/sync", methods=["GET", "POST"])
-def run_sync():
+def background_sync_task():
+    """Runs the sync process safely in the background thread."""
+    print("Background sync task started...")
     today = datetime.now()
     from_date_str = today.strftime("%Y/%m/%d 00:00:00")
     to_date_str = today.strftime("%Y/%m/%d 23:59:59")
@@ -92,7 +94,8 @@ def run_sync():
                         all_records.append({"empCode": emp_code, "logTime": log_time})
 
     if not all_records:
-        return "Sync executed: No punch records found for today.", 200
+        print("Sync completed: No punch records found for today.")
+        return
 
     employee_punches = {}
     for record in all_records:
@@ -102,7 +105,8 @@ def run_sync():
     try:
         access_token = get_zoho_access_token()
     except Exception as e:
-        return f"Authentication failed: {str(e)}", 500
+        print(f"Authentication failed in background sync: {str(e)}")
+        return
 
     headers = {"Authorization": f"Zoho-oauthtoken {access_token}"}
     success_count = 0
@@ -115,11 +119,21 @@ def run_sync():
             "checkOut": format_zoho_date(punches[-1] if len(punches) > 1 else punches[0]),
             "empId": emp_code
         }
-        resp = requests.post(f"https://{ZOHO_DOMAIN}/people/api/attendance", headers=headers, params=params, timeout=20)
-        if resp.status_code == 200 and "success" in resp.text.lower():
-            success_count += 1
+        try:
+            resp = requests.post(f"https://{ZOHO_DOMAIN}/people/api/attendance", headers=headers, params=params, timeout=15)
+            if resp.status_code == 200 and "success" in resp.text.lower():
+                success_count += 1
+        except Exception as err:
+            print(f"Error pushing record for emp {emp_code}: {err}")
 
-    return f"Sync successful! Processed and pushed {success_count} entries to Zoho.", 200
+    print(f"Background sync finished successfully! Pushed {success_count} entries to Zoho.")
+
+@app.route("/sync", methods=["GET", "POST"])
+def run_sync():
+    # Trigger sync in a separate thread so the HTTP request returns instantly (0 timeouts!)
+    sync_thread = threading.Thread(target=background_sync_task)
+    sync_thread.start()
+    return "Sync triggered successfully in the background.", 200
 
 @app.route("/")
 def home():
