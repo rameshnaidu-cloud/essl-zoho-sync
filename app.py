@@ -7,17 +7,17 @@ from flask import Flask
 
 app = Flask(__name__)
 
-# --- ZOHO CREDENTIALS (US HOSTED) ---
-CLIENT_ID = "1000.N7BQBZULKNHJ2VN9BO2Q7EFXZ4R57S"
-CLIENT_SECRET = "1000.XBUL3D58B82IVHZYJMVLXNTHAKC51Y"
+# --- ZOHO CREDENTIALS (INDIA HOSTED .IN) ---
+CLIENT_ID = "1000.XBUL3D58B82IVHZYJMVLXNTHAKC51Y"
+CLIENT_SECRET = "f68b09a43508c2a4ecae0d7f5f399d52646a36c402"
 REFRESH_TOKEN = "1000.26366efe73f6d3173dbeea7cc2843bf9.4fb1aacd06ac57b361585653a6e1fda1"
-ZOHO_DOMAIN = "people.zoho.com"
-ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.com"
+ZOHO_DOMAIN = "people.zoho.in"
+ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.in"
 
 # --- ESSL CONFIGURATION ---
 ESSL_URL = "http://esslcloud.com/alphatec/WebAPIService.asmx"
-ESSL_USERNAME = "test_api"
-ESSL_PASSWORD = "Test@1234"
+ESSL_USERNAME = "test"
+ESSL_PASSWORD = "TeStshshi"
 
 DEVICES = [
     {"serial": "CGKK211560105", "dataset": "Alphatec_Bangalore"},
