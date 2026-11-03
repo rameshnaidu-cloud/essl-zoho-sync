@@ -2,6 +2,8 @@ import requests
 import xml.etree.ElementTree as ET
 from datetime import datetime
 import threading
+import traceback
+import sys
 from flask import Flask
 
 app = Flask(__name__)
@@ -65,6 +67,7 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
     headers = {"Host": "esslcloud.com", "Content-Type": "text/xml; charset=utf-8", "SOAPAction": "http://tempuri.org/GetTransactionsLog"}
     try:
         response = requests.post(ESSL_URL, data=soap_payload, headers=headers, timeout=25)
+        print(f"[{dataset_name}] eSSL Response Code: {response.status_code}", flush=True)
         if response.status_code == 200:
             root = ET.fromstring(response.content)
             namespaces = {'soap': 'http://schemas.xmlsoap.org/soap/envelope/', 'temp': 'http://tempuri.org/'}
@@ -72,65 +75,66 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
             if strlist_node is not None and strlist_node.text:
                 return strlist_node.text
     except Exception as e:
-        print(f"Error for {dataset_name}: {e}")
+        print(f"Error connecting to eSSL for {dataset_name}: {e}", flush=True)
     return None
 
 def background_sync_task():
-    """Runs the sync process safely in the background thread."""
-    print("Background sync task started...")
-    today = datetime.now()
-    from_date_str = today.strftime("%Y/%m/%d 00:00:00")
-    to_date_str = today.strftime("%Y/%m/%d 23:59:59")
-    
-    all_records = []
-    for dev in DEVICES:
-        tsv_data = fetch_essl_logs_for_device(dev["serial"], dev["dataset"], from_date_str, to_date_str)
-        if tsv_data:
-            for line in tsv_data.strip().split('\n'):
-                parts = line.split('\t')
-                if len(parts) >= 2:
-                    emp_code, log_time = parts[0].strip(), parts[1].strip()
-                    if emp_code and log_time:
-                        all_records.append({"empCode": emp_code, "logTime": log_time})
-
-    if not all_records:
-        print("Sync completed: No punch records found for today.")
-        return
-
-    employee_punches = {}
-    for record in all_records:
-        key = (record["empCode"], record["logTime"].split(' ')[0])
-        employee_punches.setdefault(key, []).append(record["logTime"])
-
     try:
+        print("Background sync task started...", flush=True)
+        today = datetime.now()
+        from_date_str = today.strftime("%Y/%m/%d 00:00:00")
+        to_date_str = today.strftime("%Y/%m/%d 23:59:59")
+        
+        all_records = []
+        for dev in DEVICES:
+            print(f"Fetching logs for device: {dev['dataset']}...", flush=True)
+            tsv_data = fetch_essl_logs_for_device(dev["serial"], dev["dataset"], from_date_str, to_date_str)
+            if tsv_data:
+                print(f"Got data for {dev['dataset']}", flush=True)
+                for line in tsv_data.strip().split('\n'):
+                    parts = line.split('\t')
+                    if len(parts) >= 2:
+                        emp_code, log_time = parts[0].strip(), parts[1].strip()
+                        if emp_code and log_time:
+                            all_records.append({"empCode": emp_code, "logTime": log_time})
+
+        if not all_records:
+            print("Sync completed: No punch records found for today.", flush=True)
+            return
+
+        employee_punches = {}
+        for record in all_records:
+            key = (record["empCode"], record["logTime"].split(' ')[0])
+            employee_punches.setdefault(key, []).append(record["logTime"])
+
+        print("Authenticating with Zoho...", flush=True)
         access_token = get_zoho_access_token()
+        headers = {"Authorization": f"Zoho-oauthtoken {access_token}"}
+        success_count = 0
+
+        for (emp_code, log_date), punches in employee_punches.items():
+            punches.sort()
+            params = {
+                "dateFormat": "dd-MMM-yyyy HH:mm:ss",
+                "checkIn": format_zoho_date(punches[0]),
+                "checkOut": format_zoho_date(punches[-1] if len(punches) > 1 else punches[0]),
+                "empId": emp_code
+            }
+            try:
+                resp = requests.post(f"https://{ZOHO_DOMAIN}/people/api/attendance", headers=headers, params=params, timeout=15)
+                if resp.status_code == 200 and "success" in resp.text.lower():
+                    success_count += 1
+            except Exception as err:
+                print(f"Error pushing record for emp {emp_code}: {err}", flush=True)
+
+        print(f"Background sync finished successfully! Pushed {success_count} entries to Zoho.", flush=True)
+
     except Exception as e:
-        print(f"Authentication failed in background sync: {str(e)}")
-        return
-
-    headers = {"Authorization": f"Zoho-oauthtoken {access_token}"}
-    success_count = 0
-
-    for (emp_code, log_date), punches in employee_punches.items():
-        punches.sort()
-        params = {
-            "dateFormat": "dd-MMM-yyyy HH:mm:ss",
-            "checkIn": format_zoho_date(punches[0]),
-            "checkOut": format_zoho_date(punches[-1] if len(punches) > 1 else punches[0]),
-            "empId": emp_code
-        }
-        try:
-            resp = requests.post(f"https://{ZOHO_DOMAIN}/people/api/attendance", headers=headers, params=params, timeout=15)
-            if resp.status_code == 200 and "success" in resp.text.lower():
-                success_count += 1
-        except Exception as err:
-            print(f"Error pushing record for emp {emp_code}: {err}")
-
-    print(f"Background sync finished successfully! Pushed {success_count} entries to Zoho.")
+        print("CRITICAL ERROR IN BACKGROUND TASK:", flush=True)
+        traceback.print_exc()
 
 @app.route("/sync", methods=["GET", "POST"])
 def run_sync():
-    # Trigger sync in a separate thread so the HTTP request returns instantly (0 timeouts!)
     sync_thread = threading.Thread(target=background_sync_task)
     sync_thread.start()
     return "Sync triggered successfully in the background.", 200
