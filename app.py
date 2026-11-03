@@ -131,17 +131,21 @@ def background_sync_task():
             payload = {
                 "empId": emp_code,
                 "checkIn": check_in,
-                "checkOut": check_out,
                 "dateFormat": "yyyy-MM-dd HH:mm:ss"
             }
+            
+            if len(punches) > 1:
+                payload["checkOut"] = check_out
 
-            print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {check_in} | Out: {check_out}", flush=True)
+            print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {check_in} | Out: {check_out if len(punches) > 1 else 'None'}", flush=True)
             
             success = False
             for attempt in range(3):
                 try:
                     response = requests.post(api_url, headers=headers, data=payload, timeout=20)
-                    if response.status_code == 200 and "success" in response.text.lower():
+                    resp_text = response.text.lower()
+                    
+                    if response.status_code == 250 or response.status_code == 200 and ("success" in resp_text or "duplicate" in resp_text):
                         success_count += 1
                         success = True
                         break
@@ -155,11 +159,11 @@ def background_sync_task():
             if not success:
                 fail_count += 1
 
-            time.sleep(0.2)
+            time.sleep(0.1)
 
         print(f"\n--- Sync Complete ---", flush=True)
-        print(f"Successfully synced: {success_count} entries", flush=True)
-        print(f"Failed/Skipped: {fail_count} entries", flush=True)
+        print(f"Successfully processed: {success_count} entries", flush=True)
+        print(f"Failed: {fail_count} entries", flush=True)
 
     except Exception as e:
         print("CRITICAL ERROR IN BACKGROUND TASK:", flush=True)
