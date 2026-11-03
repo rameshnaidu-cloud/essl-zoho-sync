@@ -15,7 +15,7 @@ ZOHO_DOMAIN = "people.zoho.com"
 ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.com"
 
 ESSL_URL = "http://esslcloud.com/alphatec/WebAPIService.asmx"
-ESSL_USERNAME = "test-api"
+ESSL_USERNAME = "test_api"
 ESSL_PASSWORD = "Test@1234"
 
 DEVICES = [
