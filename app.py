@@ -8,7 +8,7 @@ from flask import Flask
 
 app = Flask(__name__)
 
-# --- ZOHO CONFIGURATION (USING YOUR PROVEN WORKING CREDENTIALS) ---
+# --- ZOHO CONFIGURATION ---
 CLIENT_ID = "1000.I9W3EDUPDA5007L1YL1IYNBW6C2V9R"
 CLIENT_SECRET = "3548eeeb85e04b655e65c3206aa408b5f95a3f821f"
 REFRESH_TOKEN = "1000.9817343ee992d1ddc2439397708806ae.260601feb9b1ce166761cb4c1ee576e9"
@@ -29,7 +29,6 @@ DEVICES = [
 ]
 
 def get_zoho_access_token():
-    """Generates a fresh Zoho access token using the permanent refresh token."""
     token_url = f"https://{ZOHO_ACCOUNTS_DOMAIN}/oauth/v2/token"
     params = {
         "refresh_token": REFRESH_TOKEN,
@@ -43,7 +42,6 @@ def get_zoho_access_token():
     raise Exception(f"Failed to refresh Zoho token: {response.text}")
 
 def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
-    """Fetches raw TSV logs from strDataList for the specified device."""
     soap_payload = f"""<?xml version="1.0" encoding="utf-8"?>
 <soap:Envelope xmlns:xsi="http://www.w3.org/2001/XMLSchema-instance" xmlns:xsd="http://www.w3.org/2001/XMLSchema" xmlns:soap="http://schemas.xmlsoap.org/soap/envelope/">
   <soap:Body>
@@ -71,7 +69,6 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
             namespaces = {'soap': 'http://schemas.xmlsoap.org/soap/envelope/', 'temp': 'http://tempuri.org/'}
             strlist_node = root.find('.//temp:strDataList', namespaces)
             if strlist_node is not None and strlist_node.text:
-                print(f"eSSL SUCCESS: Found logs for {dataset_name}", flush=True)
                 return strlist_node.text
     except Exception as e:
         print(f"Error connecting to eSSL for {dataset_name}: {e}", flush=True)
@@ -81,7 +78,6 @@ def background_sync_task():
     try:
         print("Background sync task started...", flush=True)
         
-        # Use IST Timezone for accurate daily windows
         IST = timezone(timedelta(hours=5, minutes=30))
         today_ist = datetime.now(IST)
         from_date_str = today_ist.strftime("%Y/%m/%d 00:00:00")
@@ -101,15 +97,14 @@ def background_sync_task():
                         if emp_code and log_time:
                             all_records.append({"empCode": emp_code, "logTime": log_time})
                             count += 1
-                print(f" -> Parsed {count} records from {dev['dataset']}.", flush=True)
+                print(f"Parsed {count} records from {dev['dataset']}.", flush=True)
 
         if not all_records:
             print("Sync completed: No punch records found for this time range.", flush=True)
             return
 
-        print(f"Total collected records: {len(all_records)}. Grouping by employee and date...", flush=True)
+        print(f"Total collected records: {len(all_records)}. Grouping by employee...", flush=True)
 
-        # Group punches by (Employee ID, Date)
         employee_punches = {}
         for record in all_records:
             emp_code = record["empCode"]
@@ -121,7 +116,6 @@ def background_sync_task():
                 employee_punches[key] = []
             employee_punches[key].append(log_time_str)
 
-        # Authenticate and push using reference POST data payload structure
         print("Authenticating with Zoho...", flush=True)
         access_token = get_zoho_access_token()
         api_url = f"https://{ZOHO_DOMAIN}/people/api/attendance"
@@ -129,6 +123,7 @@ def background_sync_task():
 
         success_count = 0
         fail_count = 0
+        error_samples = set()
 
         for (emp_code, log_date), punches in employee_punches.items():
             punches.sort()
@@ -142,26 +137,21 @@ def background_sync_task():
                 "dateFormat": "yyyy-MM-dd HH:mm:ss"
             }
 
-            success = False
-            for attempt in range(3):
-                try:
-                    response = requests.post(api_url, headers=headers, data=payload, timeout=20)
-                    if response.status_code == 200 and "success" in response.text.lower():
-                        success_count += 1
-                        success = True
-                        break
-                    else:
-                        print(f"  -> Zoho error for emp {emp_code}: {response.status_code} - {response.text}", flush=True)
-                        break
-                except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
-                    print(f"  -> Connection dropped for emp {emp_code}. Retrying attempt {attempt + 1}/3...", flush=True)
-                    time.sleep(2)
-            
-            if not success:
+            try:
+                response = requests.post(api_url, headers=headers, data=payload, timeout=20)
+                if response.status_code == 200 and "success" in response.text.lower():
+                    success_count += 1
+                else:
+                    fail_count += 1
+                    error_samples.add(response.text) # Track unique error messages without spamming logs
+            except Exception:
                 fail_count += 1
-            time.sleep(0.2)
 
-        print(f"Background sync finished. Successfully synced: {success_count}, Failed/Skipped: {fail_count}.", flush=True)
+            time.sleep(0.1)
+
+        print(f"Sync finished. Success: {success_count}, Failed: {fail_count}.", flush=True)
+        if error_samples:
+            print(f"Sample Zoho Error: {list(error_samples)[0]}", flush=True)
 
     except Exception as e:
         print("CRITICAL ERROR IN BACKGROUND TASK:", flush=True)
@@ -171,7 +161,7 @@ def background_sync_task():
 def run_sync():
     sync_thread = threading.Thread(target=background_sync_task)
     sync_thread.start()
-    return "Sync triggered successfully in the background.", 200
+    return "Sync triggered successfully.", 200
 
 @app.route("/")
 def home():
