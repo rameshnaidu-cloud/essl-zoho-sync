@@ -2,8 +2,8 @@ name: Sync eSSL Attendance to Zoho
 
 on:
   schedule:
-    - cron: '*/15 * * * *'  # Runs every 15 minutes
-  workflow_dispatch:        # Manual run button
+    - cron: '*/15 * * * *'
+  workflow_dispatch:
 
 jobs:
   sync-attendance:
@@ -24,5 +24,5 @@ jobs:
         env:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
-         REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+          REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
         run: python app.py
