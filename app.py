@@ -1,5 +1,5 @@
 import os
-import time
+import json
 import requests
 import xml.etree.ElementTree as ET
 from datetime import datetime, timedelta, timezone
@@ -9,7 +9,7 @@ CLIENT_ID = os.environ.get("CLIENT_ID")
 CLIENT_SECRET = os.environ.get("CLIENT_SECRET")
 REFRESH_TOKEN = os.environ.get("ZOHO_REFRESH_TOKEN")
 
-# Domains
+# Set to .in or .com based on your Zoho account region
 ZOHO_ACCOUNTS_DOMAIN = "accounts.zoho.com"
 ZOHO_API_DOMAIN = "people.zoho.com"
 
@@ -86,7 +86,7 @@ def fetch_essl_logs_for_device(serial_number, dataset_name, from_date, to_date):
 
 
 def run_sync_job():
-    print("Direct sync task started via GitHub Actions...", flush=True)
+    print("Direct bulk sync task started via GitHub Actions...", flush=True)
 
     IST = timezone(timedelta(hours=5, minutes=30))
     today_ist = datetime.now(IST)
@@ -99,7 +99,6 @@ def run_sync_job():
         if tsv_data:
             lines = tsv_data.strip().split('\n')
             count = 0
-            # Extracts clean location name (e.g. "Alphatec_Bangalore" -> "Bangalore")
             clean_location = dev["dataset"].replace("Alphatec_", "").capitalize()
 
             for line in lines:
@@ -120,8 +119,7 @@ def run_sync_job():
         print("Sync completed: No punch records found for today.")
         return
 
-    print(f"Total collected records: {len(all_records)}. Grouping by employee and date...")
-
+    # Group records by Employee and Date
     employee_punches = {}
     for record in all_records:
         emp_code = record["empCode"]
@@ -140,15 +138,8 @@ def run_sync_job():
             employee_punches[key] = {"times": [], "location": loc_name}
         employee_punches[key]["times"].append(dt_obj)
 
-    print("Authenticating with Zoho Accounts...")
-    access_token = get_zoho_access_token()
-    
-    api_url = f"https://{ZOHO_API_DOMAIN}/people/api/attendance"
-    headers = {"Authorization": f"Zoho-oauthtoken {access_token}"}
-
-    success_count = 0
-    fail_count = 0
-
+    # Build JSONArray for Zoho Bulk Import
+    bulk_data_list = []
     for (emp_code, log_date), data in employee_punches.items():
         dt_list = data["times"]
         loc_name = data["location"]
@@ -156,46 +147,37 @@ def run_sync_job():
 
         first_in = dt_list[0].strftime("%Y-%m-%d %H:%M:%S")
 
-        payload = {
+        entry = {
             "empId": str(emp_code),
-            "sdate": log_date,
             "checkIn": first_in,
-            "dateFormat": "yyyy-MM-dd HH:mm:ss",
             "location": loc_name
         }
 
         if len(dt_list) > 1 and dt_list[-1] > dt_list[0]:
             last_out = dt_list[-1].strftime("%Y-%m-%d %H:%M:%S")
-            payload["checkOut"] = last_out
-            print(f"Syncing [Emp: {emp_code} | Date: {log_date} | Loc: {loc_name}] -> In: {first_in} | Out: {last_out}")
-        else:
-            print(f"Syncing [Emp: {emp_code} | Date: {log_date} | Loc: {loc_name}] -> In: {first_in} | Out: None yet")
+            entry["checkOut"] = last_out
 
-        success = False
-        for attempt in range(3):
-            try:
-                response = requests.post(api_url, headers=headers, data=payload, timeout=20)
-                resp_text = response.text.lower()
+        bulk_data_list.append(entry)
 
-                if response.status_code == 200 and ("success" in resp_text or "duplicate" in resp_text or "updated" in resp_text):
-                    success_count += 1
-                    success = True
-                    break
-                else:
-                    print(f"  -> Server response ({emp_code}): {response.status_code} - {response.text}")
-                    break
-            except (requests.exceptions.ConnectionError, requests.exceptions.Timeout):
-                print(f"  -> Connection dropped for {emp_code}. Retrying attempt {attempt + 1}/3...")
-                time.sleep(2)
+    print(f"Prepared {len(bulk_data_list)} consolidated employee records for Bulk Import.")
 
-        if not success:
-            fail_count += 1
+    # Authenticate & Push in a Single Request
+    access_token = get_zoho_access_token()
+    bulk_url = f"https://{ZOHO_API_DOMAIN}/people/api/attendance/bulkImport"
+    
+    headers = {
+        "Authorization": f"Zoho-oauthtoken {access_token}"
+    }
+    
+    payload = {
+        "data": json.dumps(bulk_data_list),
+        "dateFormat": "yyyy-MM-dd HH:mm:ss"
+    }
 
-        time.sleep(0.5)
+    print("Posting Bulk Import to Zoho People...")
+    response = requests.post(bulk_url, headers=headers, data=payload, timeout=30)
 
-    print("\n--- Sync Complete ---")
-    print(f"Successfully processed: {success_count} entries")
-    print(f"Failed: {fail_count} entries")
+    print(f"Zoho API Response ({response.status_code}): {response.text}")
 
 
 if __name__ == "__main__":
