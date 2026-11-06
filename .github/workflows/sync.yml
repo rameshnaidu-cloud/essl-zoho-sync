@@ -1,1 +1,28 @@
+name: Sync eSSL Attendance to Zoho
 
+on:
+  schedule:
+    - cron: '*/15 * * * *'  # Trigger every 15 minutes
+  workflow_dispatch:        # Allow manual execution
+
+jobs:
+  sync-attendance:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout Code
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: '3.10'
+
+      - name: Install Dependencies
+        run: pip install requests
+
+      - name: Execute Sync
+        env:
+          CLIENT_ID: ${{ secrets.CLIENT_ID }}
+          CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
+          ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+        run: python app.py
