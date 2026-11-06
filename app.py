@@ -99,13 +99,20 @@ def run_sync_job():
         if tsv_data:
             lines = tsv_data.strip().split('\n')
             count = 0
+            # Extracts clean location name (e.g. "Alphatec_Bangalore" -> "Bangalore")
+            clean_location = dev["dataset"].replace("Alphatec_", "").capitalize()
+
             for line in lines:
                 parts = line.split('\t')
                 if len(parts) >= 2:
                     emp_code = parts[0].strip()
                     log_time_str = parts[1].strip()
                     if emp_code and log_time_str:
-                        all_records.append({"empCode": emp_code, "logTimeStr": log_time_str})
+                        all_records.append({
+                            "empCode": emp_code,
+                            "logTimeStr": log_time_str,
+                            "location": clean_location
+                        })
                         count += 1
             print(f"Parsed {count} records from {dev['dataset']}.")
 
@@ -119,6 +126,7 @@ def run_sync_job():
     for record in all_records:
         emp_code = record["empCode"]
         raw_time = record["logTimeStr"].replace('/', '-')
+        loc_name = record["location"]
 
         try:
             dt_obj = datetime.strptime(raw_time, "%Y-%m-%d %H:%M:%S")
@@ -129,8 +137,8 @@ def run_sync_job():
         key = (emp_code, log_date)
 
         if key not in employee_punches:
-            employee_punches[key] = []
-        employee_punches[key].append(dt_obj)
+            employee_punches[key] = {"times": [], "location": loc_name}
+        employee_punches[key]["times"].append(dt_obj)
 
     print("Authenticating with Zoho Accounts...")
     access_token = get_zoho_access_token()
@@ -141,7 +149,9 @@ def run_sync_job():
     success_count = 0
     fail_count = 0
 
-    for (emp_code, log_date), dt_list in employee_punches.items():
+    for (emp_code, log_date), data in employee_punches.items():
+        dt_list = data["times"]
+        loc_name = data["location"]
         dt_list.sort()
 
         first_in = dt_list[0].strftime("%Y-%m-%d %H:%M:%S")
@@ -150,15 +160,16 @@ def run_sync_job():
             "empId": str(emp_code),
             "sdate": log_date,
             "checkIn": first_in,
-            "dateFormat": "yyyy-MM-dd HH:mm:ss"
+            "dateFormat": "yyyy-MM-dd HH:mm:ss",
+            "location": loc_name
         }
 
         if len(dt_list) > 1 and dt_list[-1] > dt_list[0]:
             last_out = dt_list[-1].strftime("%Y-%m-%d %H:%M:%S")
             payload["checkOut"] = last_out
-            print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {first_in} | Latest Out: {last_out}")
+            print(f"Syncing [Emp: {emp_code} | Date: {log_date} | Loc: {loc_name}] -> In: {first_in} | Out: {last_out}")
         else:
-            print(f"Syncing [Emp: {emp_code} | Date: {log_date}] -> In: {first_in} | Out: None yet")
+            print(f"Syncing [Emp: {emp_code} | Date: {log_date} | Loc: {loc_name}] -> In: {first_in} | Out: None yet")
 
         success = False
         for attempt in range(3):
