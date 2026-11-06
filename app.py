@@ -15,7 +15,7 @@ ZOHO_API_DOMAIN = "people.zoho.com"
 
 # --- ESSL CONFIGURATION ---
 ESSL_URL = "http://esslcloud.com/alphatec/WebAPIService.asmx"
-ESSL_USERNAME = "test"
+ESSL_USERNAME = "test_api"
 ESSL_PASSWORD = "Test@1234"
 
 DEVICES = [
