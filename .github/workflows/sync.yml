@@ -2,8 +2,13 @@ name: Sync eSSL Attendance to Zoho
 
 on:
   schedule:
-    - cron: '*/15 * * * *'  # Trigger every 15 minutes
-  workflow_dispatch:        # Allow manual execution
+    - cron: '11,41 * * * *'  # Runs every 30 mins at :11 and :41 to avoid queue delays
+  workflow_dispatch:         # Allows manual execution from the Actions tab
+
+# Prevents overlapping runs if GitHub delays a scheduled trigger
+concurrency:
+  group: sync-essl-attendance
+  cancel-in-progress: false
 
 jobs:
   sync-attendance:
