@@ -2,8 +2,14 @@ name: Sync eSSL Attendance to Zoho
 
 on:
   schedule:
-    - cron: '11,41 * * * *'  # Runs every 30 mins at :11 and :41 to avoid queue delays
+    - cron: "*/45 * * * *"  # Runs at :00 and :45 of every hour (UTC)
   workflow_dispatch:         # Allows manual execution from the Actions tab
+    inputs:
+      lookback_days:
+        description: "Number of past days to include (0 = today only, 2 or 3 = recover past days)"
+        required: false
+        default: "2"
+        type: string
 
 # Prevents overlapping runs if GitHub delays a scheduled trigger
 concurrency:
@@ -20,7 +26,7 @@ jobs:
       - name: Set up Python
         uses: actions/setup-python@v5
         with:
-          python-version: '3.10'
+          python-version: "3.10"
 
       - name: Install Dependencies
         run: pip install requests
@@ -30,4 +36,5 @@ jobs:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
+          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '0' }}
         run: python app.py
