@@ -2,8 +2,8 @@ name: Sync eSSL Attendance to Zoho
 
 on:
   schedule:
-    - cron: "*/45 * * * *"  # Runs at :00 and :45 of every hour (UTC)
-  workflow_dispatch:         # Allows manual execution from the Actions tab
+    - cron: "*/45 * * * *" # Runs every 45 minutes (UTC), subject to GitHub scheduler delays
+  workflow_dispatch: # Allows manual execution from the Actions tab
     inputs:
       lookback_days:
         description: "Number of past days to include (0 = today only, 2 or 3 = recover past days)"
@@ -36,5 +36,5 @@ jobs:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
-          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '0' }}
+          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '1' }}
         run: python app.py
