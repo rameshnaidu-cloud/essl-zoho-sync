@@ -36,5 +36,5 @@ jobs:
           CLIENT_ID: ${{ secrets.CLIENT_ID }}
           CLIENT_SECRET: ${{ secrets.CLIENT_SECRET }}
           ZOHO_REFRESH_TOKEN: ${{ secrets.ZOHO_REFRESH_TOKEN }}
-          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days || '1' }}
+          LOOKBACK_DAYS: ${{ github.event.inputs.lookback_days != '' && github.event.inputs.lookback_days || '2' }}
         run: python app.py
