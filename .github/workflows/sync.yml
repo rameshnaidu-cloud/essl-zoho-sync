@@ -2,7 +2,7 @@ name: Sync eSSL Attendance to Zoho
 
 on:
   schedule:
-    - cron: "*/45 * * * *" # Runs every 45 minutes (UTC), subject to GitHub scheduler delays
+    - cron: "*/30 * * * *" # Runs every 30 minutes (UTC) - more reliable than */45
   workflow_dispatch: # Allows manual execution from the Actions tab
     inputs:
       lookback_days:
